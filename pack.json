@@ -1,0 +1,19 @@
+{
+  "name": "rigPixelComponent",
+  "url": "https://github.com/rigkid/rigPixelComponent.git",
+  "ref": "main",
+  "version": "0.3.0",
+  "author": "Rigkid",
+  "license": "MIT Rigkid Contributors",
+  "description": "Pixel domain POD components (canvas, effect chain, layers, rasters, masks, brushes, warp grid) plus PixelFormatRegistry. DATA + format registry seam.",
+  "dependencies": [
+    {
+      "name": "rigComponent",
+      "url": "https://github.com/rigkid/rigComponent.git",
+      "ref": "main"
+    }
+  ],
+  "include_paths": [
+    "src"
+  ]
+}
