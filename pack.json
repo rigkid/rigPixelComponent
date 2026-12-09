@@ -5,7 +5,7 @@
   "version": "0.3.0",
   "author": "Rigkid",
   "license": "MIT Rigkid Contributors",
-  "description": "Pixel domain POD components (canvas, effect chain, layers, rasters, masks, brushes, warp grid) plus PixelFormatRegistry. DATA + format registry seam.",
+  "description": "Pixel domain POD components (canvas, effect chain, layers, rasters, masks, brushes, warp grid) plus PixelFormatRegistry and PixelEffectRegistry. DATA + registry seams (no concrete effects).",
   "dependencies": [
     {
       "name": "rigComponent",

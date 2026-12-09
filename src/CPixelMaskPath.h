@@ -12,7 +12,7 @@ namespace ecs {
  * @brief Polyline / polygon used as a PathEntity mask source - data only.
  * @details Canvas-space points (`xy` as x0,y0,x1,y1,...), or normalized
  * output space when the path is a projector hole. Baked into
- * `CPixelLayerMaskRaster` by rigPixelPlotter (luma white = keep).
+ * `CPixelLayerMaskRaster` by rigPixel (luma white = keep).
  * `cubics` is 4 floats per segment (c1x,c1y,c2x,c2y); empty means linear.
  * `subtract` punches a hole (black inside) instead of keeping the fill.
  */

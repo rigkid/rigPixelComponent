@@ -61,7 +61,8 @@ void rigPixelComponent::setup() {
 	ecs->registerComponent<ecs::CPixelVideoTexture>("PixelVideoTexture", true);
 	ecs->registerComponent<ecs::CPixelWarpGrid>("PixelWarpGrid", true);
 
-	// .rig codecs for these PODs are filed by rigPixelPlotter (the code pack).
+	// .rig codecs for these PODs are filed by rigPixel (the code pack); effect codecs by
+	// rigPixelFx.
 	spdlog::info("[rigPixelComponent] registered pixel component types");
 }
 

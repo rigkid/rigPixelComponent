@@ -2,7 +2,7 @@
   "name": "pixeldata",
   "version": "0.3.0",
   "license": "MIT",
-  "description": "rigPixelComponent showcase - canvas, effect chain, layers, brushes, bicubic warp grid, pixelate distribution, and format registry",
+  "description": "rigPixelComponent showcase - canvas, effect chain, layers, brushes, bicubic warp grid, effect registry, and format registry",
   "window": { "width": 1160, "height": 750, "title": "rigPixelComponent - pixeldata" },
   "dependencies": [
     { "name": "rigComponent", "url": "https://github.com/rigkid/rigComponent.git", "ref": "main" },

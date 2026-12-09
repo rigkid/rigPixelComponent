@@ -17,16 +17,28 @@ add_library(${PACK_NAME} STATIC
 	src/rigPixelComponent.h
 	src/BrushDefaults.cpp
 	src/BrushDefaults.h
+	src/CPixelAdjustment.h
 	src/CPixelBrush.h
-	src/PixelEffectOptions.cpp
-	src/PixelEffectOptions.h
-	src/PixelateDistribution.h
-	src/PixelWarpGrid.cpp
-	src/PixelWarpGrid.h
+	src/CPixelCanvas.h
+	src/CPixelColorSelect.h
+	src/CPixelEffectChain.cpp
+	src/CPixelEffectChain.h
+	src/CPixelLayer.h
+	src/CPixelLayerEffects.h
+	src/CPixelMapOutput.h
+	src/CPixelMaskPath.h
+	src/CPixelPages.h
+	src/CPixelRaster.h
+	src/CPixelRegion.h
+	src/CPixelSelection.h
 	src/CPixelWarpGrid.h
+	src/PixelEffectRegistry.cpp
+	src/PixelEffectRegistry.h
 	src/PixelFormatDoc.h
 	src/PixelFormatRegistry.cpp
 	src/PixelFormatRegistry.h
+	src/PixelWarpGrid.cpp
+	src/PixelWarpGrid.h
 )
 target_link_libraries(${PACK_NAME} PUBLIC rigkit)
 if(TARGET rigComponent)

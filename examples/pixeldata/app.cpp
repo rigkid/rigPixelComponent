@@ -2,6 +2,7 @@
 
 #include "rendering/U_gladGlfw.h"
 #include "core/RigKitEngine.h"
+#include "core/json.h"
 #include "core/pack/MPack.h"
 #include "ecs/MEcs.h"
 #include "packs/rigComponent/src/CCurve.h"
@@ -23,12 +24,9 @@
 #include "packs/rigPixelComponent/src/CPixelMaskPath.h"
 #include "packs/rigPixelComponent/src/CPixelPages.h"
 #include "packs/rigPixelComponent/src/CPixelWarpGrid.h"
-#include "packs/rigPixelComponent/src/PixelEffectCatalog.h"
-#include "packs/rigPixelComponent/src/PixelEffectIds.h"
-#include "packs/rigPixelComponent/src/PixelEffectOptions.h"
+#include "packs/rigPixelComponent/src/PixelEffectRegistry.h"
 #include "packs/rigPixelComponent/src/PixelFormatRegistry.h"
 #include "packs/rigPixelComponent/src/PixelWarpGrid.h"
-#include "packs/rigPixelComponent/src/PixelateDistribution.h"
 #include "packs/rigPixelComponent/src/rigPixelComponent.h"
 #include "packs/rigSystems/src/rigSystems.h"
 
@@ -44,6 +42,14 @@
 #include <vector>
 
 namespace {
+
+// This example never links an effect pack. The chain steps are generic (effectId plus
+// hand-written optionsJson) and the demo codecs below stand in for what rigPixelFx files.
+using json = rigkit::json;
+
+constexpr const char* kFxGradient = "gradient";
+constexpr const char* kFxOklab = "oklab";
+constexpr const char* kFxPixelate = "pixelate";
 
 void selectEntity(rigkit::MEcs& ecs, entt::entity target) {
 	for (auto e : ecs.view<rigkit::ecs::CSelection>()) {
@@ -105,12 +111,12 @@ SceneGrade readSceneGrade(rigkit::MEcs& ecs) {
 		if (ecs.hasComponent<rigkit::ecs::CPixelEffectChain>(canvasEnt)) {
 			const auto& chain = ecs.getComponent<rigkit::ecs::CPixelEffectChain>(canvasEnt);
 			for (const auto& step : chain.steps) {
-				if (step.effectId == rigkit::ecs::kPixelFxGradient) {
+				if (step.effectId == kFxGradient) {
 					sg.genEnabled = step.enabled;
-				} else if (step.effectId == rigkit::ecs::kPixelFxOklab) {
+				} else if (step.effectId == kFxOklab) {
 					sg.imgEnabled = step.enabled;
 					sg.imgOpacity = std::clamp(step.opacity, 0.f, 1.f);
-				} else if (step.effectId == rigkit::ecs::kPixelFxPixelate) {
+				} else if (step.effectId == kFxPixelate) {
 					sg.drawPixelateEnabled = step.enabled;
 				}
 			}
@@ -382,6 +388,93 @@ const char* adjustmentKindLabel(int kind) {
 	return "Adjust";
 }
 
+// Numeric keys of a step's optionsJson as drive slots. Generic: no effect-specific code.
+void pullJsonSlots(const rigkit::ecs::CPixelEffectStep& step,
+				   std::vector<rigkit::ecs::PixelDriveSlot>& out,
+				   std::initializer_list<std::pair<const char*, float>> keys) {
+	const json opts = json::parse(step.optionsJson, nullptr, false);
+	for (const auto& [key, fallback] : keys) {
+		rigkit::ecs::PixelDriveSlot s;
+		s.stepId = step.id;
+		s.key = key;
+		s.propName = "#" + std::to_string(step.id) + "." + step.effectId + "." + key;
+		s.type = EPT_FLOAT;
+		s.f = opts.is_object() ? opts.value(key, fallback) : fallback;
+		s.baseF = s.f;
+		out.push_back(std::move(s));
+	}
+}
+
+// Writes slots a modulator moved off their pull-time baseline back into the JSON.
+bool flushJsonSlots(rigkit::ecs::CPixelEffectStep& step,
+					const std::vector<rigkit::ecs::PixelDriveSlot>& slots) {
+	json opts = json::parse(step.optionsJson, nullptr, false);
+	if (!opts.is_object()) {
+		opts = json::object();
+	}
+	bool changed = false;
+	for (const auto& s : slots) {
+		if (s.stepId != step.id || s.key == "opacity" || s.type != EPT_FLOAT ||
+			std::fabs(s.f - s.baseF) <= 1e-5f) {
+			continue;
+		}
+		opts[s.key] = s.f;
+		changed = true;
+	}
+	if (changed) {
+		step.optionsJson = opts.dump();
+	}
+	return changed;
+}
+
+void registerDemoEffects(rigkit::MEcs& ecs) {
+	auto& reg = rigkit::pixel::effectRegistry(ecs);
+	rigkit::pixel::PixelEffectCodec gradient;
+	gradient.id = kFxGradient;
+	gradient.label = "Gradient";
+	gradient.group = "Generate";
+	gradient.phase = rigkit::ecs::PixelEffectPhase::Generate;
+	gradient.needsClock = true;
+	gradient.defaultOptionsJson = [] {
+		return std::string(R"({"kind":0,"angle":0.0,"timeSpeed":0.0})");
+	};
+	gradient.pullDriveSlots = [](const rigkit::ecs::CPixelEffectStep& step,
+								 std::vector<rigkit::ecs::PixelDriveSlot>& out) {
+		pullJsonSlots(step, out, {{"angle", 0.f}, {"timeSpeed", 0.f}});
+	};
+	gradient.flushDriveSlots = flushJsonSlots;
+	reg.registerEffect(std::move(gradient));
+
+	rigkit::pixel::PixelEffectCodec oklab;
+	oklab.id = kFxOklab;
+	oklab.label = "OKLab palette";
+	oklab.group = "Image";
+	oklab.phase = rigkit::ecs::PixelEffectPhase::Image;
+	oklab.defaultOptionsJson = [] { return std::string(R"({"amount":1.0,"hue":0.0})"); };
+	oklab.pullDriveSlots = [](const rigkit::ecs::CPixelEffectStep& step,
+							  std::vector<rigkit::ecs::PixelDriveSlot>& out) {
+		pullJsonSlots(step, out, {{"amount", 1.f}, {"hue", 0.f}});
+	};
+	oklab.flushDriveSlots = flushJsonSlots;
+	reg.registerEffect(std::move(oklab));
+
+	rigkit::pixel::PixelEffectCodec pixelate;
+	pixelate.id = kFxPixelate;
+	pixelate.label = "Pixelate";
+	pixelate.group = "Draw";
+	pixelate.phase = rigkit::ecs::PixelEffectPhase::Draw;
+	pixelate.defaultOptionsJson = [] {
+		return std::string(R"({"tilesX":32,"tilesY":32,"skewX":0.0,"skewY":0.0})");
+	};
+	pixelate.pullDriveSlots = [](const rigkit::ecs::CPixelEffectStep& step,
+								 std::vector<rigkit::ecs::PixelDriveSlot>& out) {
+		pullJsonSlots(step, out,
+					  {{"tilesX", 32.f}, {"tilesY", 32.f}, {"skewX", 0.f}, {"skewY", 0.f}});
+	};
+	pixelate.flushDriveSlots = flushJsonSlots;
+	reg.registerEffect(std::move(pixelate));
+}
+
 class PixelDataPanel : public rigkit::ImGuiPanel {
   public:
 	PixelDataPanel() : ImGuiPanel("Pixel Data", ImGuiWindowFlags_NoCollapse) {}
@@ -407,8 +500,6 @@ class PixelDataPanel : public rigkit::ImGuiPanel {
 	std::string m_formatDryRunStatus;
 	std::vector<ImVec2> m_userStroke;
 	std::vector<rigkit::pixel::WarpVert> m_warpVerts;
-	std::vector<float> m_edgesX;
-	std::vector<float> m_edgesY;
 };
 
 void PixelDataPanel::syncLiveComponents(rigkit::MEcs& ecs) {
@@ -419,8 +510,8 @@ void PixelDataPanel::syncLiveComponents(rigkit::MEcs& ecs) {
 	// Round-trip Properties edits on CPixelEffectChain drive slots back to optionsJson.
 	if (ecs.hasComponent<rigkit::ecs::CPixelEffectChain>(canvasEnt)) {
 		auto& chain = ecs.getComponent<rigkit::ecs::CPixelEffectChain>(canvasEnt);
-		if (rigkit::pixel::flushEffectDriveSlots(chain)) {
-			rigkit::pixel::pullEffectDriveSlots(chain);
+		if (rigkit::pixel::flushEffectDriveSlots(ecs, chain)) {
+			rigkit::pixel::pullEffectDriveSlots(ecs, chain);
 		}
 	}
 	// Keep CPixelBrush (inspected in Properties) synced with CPixelBrushLibrary::current().
@@ -789,7 +880,7 @@ void PixelDataPanel::drawPixelateCard(rigkit::MEcs& ecs, const SceneGrade& sg, f
 	auto& chain = ecs.getComponent<rigkit::ecs::CPixelEffectChain>(canvasEntity);
 	rigkit::ecs::CPixelEffectStep* pixStep = nullptr;
 	for (auto& step : chain.steps) {
-		if (step.effectId == rigkit::ecs::kPixelFxPixelate) {
+		if (step.effectId == kFxPixelate) {
 			pixStep = &step;
 			break;
 		}
@@ -798,30 +889,37 @@ void PixelDataPanel::drawPixelateCard(rigkit::MEcs& ecs, const SceneGrade& sg, f
 		return;
 	}
 
-	rigkit::ecs::PixelateSettings s = rigkit::pixel::decodePixelate(pixStep->optionsJson);
+	// The pack does not know this effect: the card reads and writes the step JSON itself.
+	json opts = json::parse(pixStep->optionsJson, nullptr, false);
+	if (!opts.is_object()) {
+		opts = json::object();
+	}
+	int tilesX = opts.value("tilesX", 14);
+	int tilesY = opts.value("tilesY", 10);
+	float skewX = opts.value("skewX", 0.f);
+	float skewY = opts.value("skewY", 0.f);
 
-	ImGui::SeparatorText("PixelateDistribution  (CPixelEffectChain)");
-	static constexpr const char* kDistNames[] = {"Curve", "Sine", "Triangle", "Saw"};
+	ImGui::SeparatorText("Step options  (CPixelEffectChain optionsJson)");
 	const float fs = ImGui::GetFontSize();
 	bool changed = false;
-	ImGui::SetNextItemWidth(fs * 5.6f);
-	if (ImGui::Combo("##dist_x", &s.distX.kind, kDistNames, 4)) {
-		changed = true;
-	}
+	ImGui::SetNextItemWidth(fs * 4.8f);
+	changed |= ImGui::DragFloat("Skew X##pix", &skewX, 0.4f, -25.f, 25.f, "%.0f deg");
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(fs * 4.8f);
-	if (ImGui::DragFloat("Skew##pix", &s.skewX, 0.4f, -25.f, 25.f, "%.0f deg")) {
-		changed = true;
-	}
+	changed |= ImGui::DragFloat("Skew Y##pix", &skewY, 0.4f, -25.f, 25.f, "%.0f deg");
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(fs * 3.6f);
-	if (ImGui::DragInt("Tiles##pix", &s.tilesX, 0.2f, 4, 28)) {
-		s.tilesY = std::max(4, (s.tilesX * 3) / 4);
+	if (ImGui::DragInt("Tiles##pix", &tilesX, 0.2f, 4, 28)) {
+		tilesY = std::max(4, (tilesX * 3) / 4);
 		changed = true;
 	}
 	if (changed) {
-		pixStep->optionsJson = rigkit::pixel::encodePixelate(s);
-		rigkit::pixel::pullEffectDriveSlots(chain);
+		opts["tilesX"] = tilesX;
+		opts["tilesY"] = tilesY;
+		opts["skewX"] = skewX;
+		opts["skewY"] = skewY;
+		pixStep->optionsJson = opts.dump();
+		rigkit::pixel::pullEffectDriveSlots(ecs, chain);
 	}
 
 	const float width = std::max(120.f, ImGui::GetContentRegionAvail().x);
@@ -848,25 +946,27 @@ void PixelDataPanel::drawPixelateCard(rigkit::MEcs& ecs, const SceneGrade& sg, f
 	const float padY = (canvasHeight - innerH) * 0.5f;
 
 	if (sg.drawPixelateEnabled) {
-		auto frame = rigkit::pixel::pixelateFrame(s.skewX, s.skewY);
-		rigkit::pixel::pixelateFrameSetAxisPx(frame, glm::vec2(width, canvasHeight));
-		rigkit::pixel::pixelateAxisEdges(s.curveX, s.distX, s.tilesX, frame.axisPxX, m_edgesX);
-		rigkit::pixel::pixelateAxisEdges(s.curveY, s.distY, s.tilesY, frame.axisPxY, m_edgesY);
-
+		// Even tiles on skewed axes: X points `skewX` degrees off right, Y `skewY` off down.
+		const float ax = skewX * 0.01745329252f;
+		const float ay = skewY * 0.01745329252f;
+		const ImVec2 axisX(std::cos(ax), std::sin(ax));
+		const ImVec2 axisY(-std::sin(ay), std::cos(ay));
+		const ImVec2 mid(p0.x + padX + innerW * 0.5f, p0.y + padY + innerH * 0.5f);
 		auto uvToScreen = [&](float u, float v) -> ImVec2 {
-			const glm::vec2 q = rigkit::pixel::pixelateToUv(frame, u, v);
-			return ImVec2(p0.x + padX + q.x * innerW, p0.y + padY + q.y * innerH);
+			const float du = (u - 0.5f) * innerW;
+			const float dv = (v - 0.5f) * innerH;
+			return ImVec2(mid.x + axisX.x * du + axisY.x * dv, mid.y + axisX.y * du + axisY.y * dv);
 		};
 
-		const int nx = std::max(1, static_cast<int>(m_edgesX.size()) - 1);
-		const int ny = std::max(1, static_cast<int>(m_edgesY.size()) - 1);
+		const int nx = std::max(1, tilesX);
+		const int ny = std::max(1, tilesY);
 		for (int y = 0; y < ny; ++y) {
-			const float v0 = m_edgesY[static_cast<size_t>(y)];
-			const float v1 = m_edgesY[static_cast<size_t>(y + 1)];
+			const float v0 = static_cast<float>(y) / static_cast<float>(ny);
+			const float v1 = static_cast<float>(y + 1) / static_cast<float>(ny);
 			const float vc = 0.5f * (v0 + v1);
 			for (int x = 0; x < nx; ++x) {
-				const float u0 = m_edgesX[static_cast<size_t>(x)];
-				const float u1 = m_edgesX[static_cast<size_t>(x + 1)];
+				const float u0 = static_cast<float>(x) / static_cast<float>(nx);
+				const float u1 = static_cast<float>(x + 1) / static_cast<float>(nx);
 				const float uc = 0.5f * (u0 + u1);
 				const float du = (u1 - u0) * 0.06f;
 				const float dv = (v1 - v0) * 0.06f;
@@ -877,7 +977,7 @@ void PixelDataPanel::drawPixelateCard(rigkit::MEcs& ecs, const SceneGrade& sg, f
 			}
 		}
 	} else {
-		// Smooth continuous preview when the DRAW Pixelate step is disabled.
+		// Smooth continuous preview when the DRAW step is disabled.
 		constexpr int kGrid = 16;
 		for (int y = 0; y < kGrid; ++y) {
 			const float v0 = static_cast<float>(y) / static_cast<float>(kGrid);
@@ -939,13 +1039,15 @@ void PixelDataPanel::drawChainAndLayersCard(rigkit::MEcs& ecs) {
 		ecs.hasComponent<rigkit::ecs::CPixelEffectChain>(canvasEntity)) {
 		auto& chain = ecs.getComponent<rigkit::ecs::CPixelEffectChain>(canvasEntity);
 		ImGui::SeparatorText("CPixelEffectChain");
-		ImGui::TextDisabled("%d steps  |  %d drive slots  |  %d catalog effects",
+		const auto& effects = rigkit::pixel::effectRegistry(ecs);
+		ImGui::TextDisabled("%d steps  |  %d drive slots  |  %d registered effects",
 							static_cast<int>(chain.steps.size()),
 							static_cast<int>(chain.driveSlots.size()),
-							rigkit::ecs::kPixelEffectCatalogCount);
+							static_cast<int>(effects.catalog().size()));
 		for (size_t i = 0; i < chain.steps.size(); ++i) {
 			auto& step = chain.steps[i];
-			const char* label = rigkit::ecs::pixelEffectShortLabel(step.effectId, step.phase);
+			const auto* codec = effects.findEffect(step.phase, step.effectId);
+			const char* label = codec ? codec->label.c_str() : step.effectId.c_str();
 			const char* blend =
 				rigkit::ecs::blendModeLabel(static_cast<rigkit::ecs::BlendMode>(step.blendMode));
 			ImGui::PushID(static_cast<int>(step.id));
@@ -953,7 +1055,7 @@ void PixelDataPanel::drawChainAndLayersCard(rigkit::MEcs& ecs) {
 			ImGui::SameLine();
 			ImGui::TextColored(phaseColor(step.phase), "[%s]", phaseTag(step.phase));
 			ImGui::SameLine();
-			ImGui::Text("#%u  %s", step.id, label ? label : step.effectId.c_str());
+			ImGui::Text("#%u  %s", step.id, label);
 			ImGui::SameLine();
 			ImGui::TextDisabled("(%s %.0f%%)", blend, step.opacity * 100.f);
 			ImGui::PopID();
@@ -1317,34 +1419,32 @@ void PixelDataApp::setup() {
 	ecs->addComponent(canvasEnt, brushes.current());
 	ecs->addComponent(canvasEnt, brushes);
 
+	// Demo codecs file what an effect pack (rigPixelFx) would: label, defaults, drive slots.
+	registerDemoEffects(*ecs);
+
 	rigkit::ecs::CPixelEffectChain chain;
-	auto sGen = rigkit::pixel::makeEffectStep(rigkit::ecs::PixelEffectPhase::Generate,
-											  rigkit::ecs::kPixelFxGradient, true);
+	rigkit::ecs::CPixelEffectStep sGen;
+	sGen.phase = rigkit::ecs::PixelEffectPhase::Generate;
+	sGen.effectId = kFxGradient;
+	sGen.optionsJson = R"({"kind":0,"angle":0.0,"timeSpeed":0.0})";
 	chain.steps.push_back(std::move(sGen));
 
-	auto sImg = rigkit::pixel::makeEffectStep(rigkit::ecs::PixelEffectPhase::Image,
-											  rigkit::ecs::kPixelFxOklab, true);
+	rigkit::ecs::CPixelEffectStep sImg;
+	sImg.phase = rigkit::ecs::PixelEffectPhase::Image;
+	sImg.effectId = kFxOklab;
+	sImg.optionsJson = R"({"amount":1.0,"hue":0.0})";
 	sImg.blendMode = static_cast<int>(rigkit::ecs::BlendMode::Screen);
 	sImg.opacity = 0.85f;
 	chain.steps.push_back(std::move(sImg));
 
-	auto sDraw = rigkit::pixel::makeEffectStep(rigkit::ecs::PixelEffectPhase::Draw,
-											   rigkit::ecs::kPixelFxPixelate, true);
-	rigkit::ecs::PixelateSettings pix;
-	pix.tilesX = 14;
-	pix.tilesY = 10;
-	pix.distX.kind = static_cast<int>(rigkit::ecs::PixelateDistKind::Sine);
-	pix.distX.atten = 0.65f;
-	pix.distX.zoom = 1.15f;
-	pix.distY.kind = static_cast<int>(rigkit::ecs::PixelateDistKind::Triangle);
-	pix.distY.atten = 0.45f;
-	pix.skewX = 8.f;
-	pix.skewY = -5.f;
-	sDraw.optionsJson = rigkit::pixel::encodePixelate(pix);
+	rigkit::ecs::CPixelEffectStep sDraw;
+	sDraw.phase = rigkit::ecs::PixelEffectPhase::Draw;
+	sDraw.effectId = kFxPixelate;
+	sDraw.optionsJson = R"({"tilesX":14,"tilesY":10,"skewX":8.0,"skewY":-5.0})";
 	chain.steps.push_back(std::move(sDraw));
 
 	chain.ensureStepIds();
-	rigkit::pixel::pullEffectDriveSlots(chain);
+	rigkit::pixel::pullEffectDriveSlots(*ecs, chain);
 	ecs->addComponent(canvasEnt, std::move(chain));
 
 	// 2) Layer stack: base plot, clipped paint overlay + effects, adjustment, mask.
