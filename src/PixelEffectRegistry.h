@@ -23,6 +23,10 @@ namespace rigkit {
 
 class MEcs;
 
+namespace ecs {
+struct CPixelLayerMaskRaster;
+}
+
 namespace pixel {
 
 /** @brief GPU ping-pong target owned by the effect pack; opaque to this registry. */
@@ -30,9 +34,14 @@ class GpuPingPong;
 
 /**
  * @brief Inputs for one effect run on a raster.
- * @details `raster` is read and rewritten in place. `input` is the optional branch
- * source (a step's `In:` parent or the running canvas). `inputTex` is a GL texture
- * name for GPU runners (0 = none).
+ * @details `raster` is read and rewritten in place (CPU runners). `input` is the optional
+ * branch source (a step's `In:` parent or the running canvas). Texture fields are opaque
+ * backend ids (`rendering::TextureHandle::id`, 0 = none) so this data pack needs no GPU
+ * header: `inputTex` is the branch or canvas picture a GENERATE runner may sample,
+ * `maskTex` the baked step region mask, `heightTex` a host picture the effect asked for.
+ * `mask` is the CPU copy of that mask. `bg` is the canvas colour (r, g, b, a) a DRAW
+ * runner paints over. `context` is a per-document object the effect pack understands (the
+ * session passes its temporal state); the registry never reads it.
  */
 struct PixelEffectRun {
 	const ecs::CPixelEffectStep* step = nullptr;
@@ -41,14 +50,22 @@ struct PixelEffectRun {
 	int w = 0;
 	int h = 0;
 	float time = 0.f;
-	unsigned inputTex = 0;
+	const ecs::CPixelLayerMaskRaster* mask = nullptr;
+	bool maskInvert = false;
+	float bg[4] = {0.f, 0.f, 0.f, 1.f};
+	unsigned long long inputTex = 0;
+	unsigned long long maskTex = 0;
+	unsigned long long heightTex = 0;
+	void* context = nullptr;
 };
 
 /**
  * @brief One effect: identity, defaults, drive slots, and optional runners.
  * @details Only `id`, `phase`, and `label` are required. Every function member may be
  * empty: no `defaultOptionsJson` means "{}", no drive hooks means the step exposes only
- * the generic `opacity` slot, no runner means the session has no registry path for it.
+ * the generic `opacity` slot. The session runs a step through `gpuRun` (GPU chain walk) or
+ * `cpuRun` (CPU chain walk); a codec with neither cannot run that step, and a chain
+ * holding one fails the walk that needs it.
  */
 struct PixelEffectCodec {
 	std::string id;
