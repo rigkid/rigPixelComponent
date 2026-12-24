@@ -1204,7 +1204,8 @@ void PixelDataPanel::drawBrushesAndFormatsCard(rigkit::MEcs& ecs) {
 
 			const float swatchR = std::clamp(b.size * 0.28f, 5.f, 15.f);
 			const ImVec2 center(cardPos.x + 21.f, cardPos.y + cardH * 0.5f);
-			drawBrushDab(dl, center, swatchR, b.r, b.g, b.b, b.opacity, b.hardness);
+			drawBrushDab(dl, center, swatchR, b.color.rgba.r, b.color.rgba.g, b.color.rgba.b,
+						 b.opacity, b.hardness);
 
 			const float textX = cardPos.x + 40.f;
 			const float textTop = cardPos.y + (cardH - lineH * 2.f - 2.f) * 0.5f;
@@ -1220,12 +1221,12 @@ void PixelDataPanel::drawBrushesAndFormatsCard(rigkit::MEcs& ecs) {
 
 		// Inline live brush editors (mirror directly to Properties -> PixelBrush).
 		const float fs = ImGui::GetFontSize();
-		float col[3] = {activeBrush.r, activeBrush.g, activeBrush.b};
+		float col[3] = {activeBrush.color.rgba.r, activeBrush.color.rgba.g,
+						activeBrush.color.rgba.b};
 		if (ImGui::ColorEdit3("##brush_col", col,
 							  ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) {
-			activeBrush.r = col[0];
-			activeBrush.g = col[1];
-			activeBrush.b = col[2];
+			activeBrush.color =
+				rigkit::ecs::CColor::fromRgba({col[0], col[1], col[2], activeBrush.color.rgba.a});
 		}
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(fs * 4.2f);
@@ -1272,9 +1273,10 @@ void PixelDataPanel::drawBrushesAndFormatsCard(rigkit::MEcs& ecs) {
 		dl->AddRectFilled(sp0, sp1, IM_COL32(20, 22, 28, 255), 4.f);
 		dl->PushClipRect(sp0, sp1, true);
 		const bool useBg = (lib.paintSlot == 1);
-		const float dr = useBg ? lib.background.r : activeBrush.r;
-		const float dg = useBg ? lib.background.g : activeBrush.g;
-		const float db = useBg ? lib.background.b : activeBrush.b;
+		const glm::vec4 dabRgba = useBg ? lib.background.rgba : activeBrush.color.rgba;
+		const float dr = dabRgba.r;
+		const float dg = dabRgba.g;
+		const float db = dabRgba.b;
 		const float dabR = std::clamp(activeBrush.size * 0.34f, 3.f, 18.f);
 		const float stepPx = std::max(3.f, dabR * 2.f * std::clamp(activeBrush.spacing, 0.1f, 2.f));
 
@@ -1406,16 +1408,10 @@ void PixelDataApp::setup() {
 
 	rigkit::ecs::CPixelBrushLibrary brushes;
 	rigkit::pixel::seedDefaultBrushLibrary(brushes);
-	brushes.brushes[0].r = 0.95f;
-	brushes.brushes[0].g = 0.44f;
-	brushes.brushes[0].b = 0.24f;
-	brushes.brushes[1].r = 0.24f;
-	brushes.brushes[1].g = 0.78f;
-	brushes.brushes[1].b = 0.88f;
-	brushes.brushes[2].r = 0.96f;
-	brushes.brushes[2].g = 0.76f;
-	brushes.brushes[2].b = 0.28f;
-	brushes.background = {0.08f, 0.09f, 0.12f, 1.f};
+	brushes.brushes[0].color = rigkit::ecs::CColor::fromRgba({0.95f, 0.44f, 0.24f, 1.f});
+	brushes.brushes[1].color = rigkit::ecs::CColor::fromRgba({0.24f, 0.78f, 0.88f, 1.f});
+	brushes.brushes[2].color = rigkit::ecs::CColor::fromRgba({0.96f, 0.76f, 0.28f, 1.f});
+	brushes.background = rigkit::ecs::CColor::fromRgba({0.08f, 0.09f, 0.12f, 1.f});
 	ecs->addComponent(canvasEnt, brushes.current());
 	ecs->addComponent(canvasEnt, brushes);
 

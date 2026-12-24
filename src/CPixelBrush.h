@@ -1,11 +1,11 @@
 #pragma once
 
-#include <glm/vec4.hpp>
 #include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
 #include "ecs/PropertyReflection.h"
+#include "CColor.h"
 
 namespace rigkit {
 namespace ecs {
@@ -26,10 +26,8 @@ struct CPixelBrush {
 	float scatter = 0.f;
 	float angleJitter = 0.f;
 	float flow = 1.f;
-	float r = 0.1f;
-	float g = 0.1f;
-	float b = 0.1f;
-	float a = 1.f;
+	/// Paint colour: RGB preview plus the CMYK lane the picker keeps, so CMYK edits survive.
+	CColor color = CColor::fromRgba({0.1f, 0.1f, 0.1f, 1.f});
 
 	std::vector<sProp> GetProperties() {
 		return {{0, "Name", EPT_STRING, &name},
@@ -42,10 +40,7 @@ struct CPixelBrush {
 				{6, "Scatter", EPT_FLOAT, &scatter},
 				{7, "Angle Jitter", EPT_FLOAT, &angleJitter},
 				{8, "Flow", EPT_FLOAT, &flow},
-				{9, "R", EPT_FLOAT, &r},
-				{10, "G", EPT_FLOAT, &g},
-				{11, "B", EPT_FLOAT, &b},
-				{12, "A", EPT_FLOAT, &a}};
+				{9, "Color", EPT_COLOR, &color.rgba}};
 	}
 };
 
@@ -61,7 +56,7 @@ struct CPixelBrushLibrary {
 	std::vector<std::string> groups;
 	std::vector<CPixelBrush> brushes;
 	/// Back chip. Foreground is the active brush colour.
-	glm::vec4 background{1.f, 1.f, 1.f, 1.f};
+	CColor background = CColor::fromRgba({1.f, 1.f, 1.f, 1.f});
 	/// 0 paints with the brush colour, 1 paints with @c background.
 	int paintSlot = 0;
 	static constexpr const char* kPaintSlotNames[] = {"Foreground", "Background"};
@@ -89,7 +84,7 @@ struct CPixelBrushLibrary {
 	std::vector<sProp> GetProperties() {
 		return {{0, "Pack", EPT_STRING, &packName},
 				{1, "Active", EPT_INT, &active},
-				{2, "Background", EPT_COLOR, &background},
+				{2, "Background", EPT_COLOR, &background.rgba},
 				{3, "Paint Slot", EPT_ENUM, &paintSlot, kPaintSlotNames, kPaintSlotCount}};
 	}
 };
